@@ -5,12 +5,14 @@
 
 ## @param global.imageRegistry Global Docker image registry
 ## @param global.imagePullSecrets Global Docker registry secret names as an array
+## @param global.imagePullPolicy Global image pull policy
 ##
- # -- Globals settings
+# -- Global settings
 global:
   ## As:
   ## imageRegistry: "docker.io"
-  # -- Global image registry
+  # -- Global image registry. If set, this registry will be prepended to all image names.
+  # Example: "registry.example.com" transforms "matomo:5.2.1" to "registry.example.com/matomo:5.2.1"
   imageRegistry: ""
   ## As:
   ## imagePullSecrets:
@@ -18,30 +20,99 @@ global:
   ##
   # -- Global image pull secrets
   imagePullSecrets: []
+  # -- Global image pull policy (can be overridden per component). Options: Always, IfNotPresent, Never
+  imagePullPolicy: "Always"
 # -- Namespace to install Matomo in, default matomo.
 namespace: matomo
 matomo:
-  # -- Image registry to use.
+  # -- Image registry to use for all Matomo components (overrides global.imageRegistry if set).
+  # Example: "myregistry.azurecr.io" transforms "matomo:5.2.1" to "myregistry.azurecr.io/matomo:5.2.1"
   imageRegistry: ""
   ## As:
   ## imagePullSecrets:
   ##   - myRegistryKeySecretName
   # -- Image pull secrets for Matomo.
   imagePullSecrets: []
-  # -- Which image to use for Matomo deployment.
+  # -- Which image to use for Matomo deployment. Can be "imageName:tag" or "registry/imageName:tag"
+  # If imageRegistry or global.imageRegistry is set, it will be prepended automatically
   image: digitalist/matomo:5.7.1
+  # -- Image pull policy for Matomo containers (overrides global.imagePullPolicy)
+  imagePullPolicy: ''
   # -- run container as user id.
   runAsUser: 82
+  # -- Container securityContext for Matomo/PHP-FPM containers (overrides defaults when set)
+  # When empty, uses runAsUser above with privileged: false, allowPrivilegeEscalation: false
+  securityContext: {}
+  #   runAsUser: 82
+  #   runAsNonRoot: true
+  #   allowPrivilegeEscalation: false
+  #   privileged: false
+  #   readOnlyRootFilesystem: false
+  #   capabilities:
+  #     drop: ["ALL"]
   # -- Install command. If already installed, it just creates the needed config.
   installCommand: ./console plugin:activate ExtraTools && ./console matomo:install --install-file=/tmp/matomo/install.json --force --do-not-drop-db
+  # -- Resources for the init container that syncs Matomo files and runs installation
+  initResources:
+    limits:
+      cpu: 200m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
   # Post install for helm chart. Starts a post-install-job.
   postInstallSleepTime: 5
   postInstallCommand: ""
   preUpgradeSleepTime: 5
   preUpgradeCommand: ""
+  # -- Common labels to add to all Matomo resources (Deployments, Services, ConfigMaps, Ingress, etc.)
   extralabels: {}
+  # -- Common annotations to add to all Matomo resources metadata
+  extraAnnotations: {}
+  # -- Pod-level labels to add to all Matomo pod templates
+  podLabels: {}
+  # -- Pod-level annotations to add to all Matomo pod templates
+  podAnnotations: {}
+  # -- PHP-FPM pool configuration (zz-global.conf) shared by dashboard and coreArchive cronjob
+  # Modify or extend as needed
+  phpfpm:
+    config: |
+      [www]
+      pm = ondemand
+      pm.max_children = 100
+      pm.start_servers = 5
+      pm.min_spare_servers = 5
+      pm.max_spare_servers = 75
+      pm.max_requests = 500
+      pm.process_idle_timeout = 480s
+      php_admin_value[memory_limit] = 2048M
+      pm.status_path = /status
   readinessProbe: {}
   livenessProbe: {}
+  persistence:
+    # -- Enable persistence using PVC. If false, uses emptyDir (data lost on pod restart)
+    enabled: true
+    # -- PVC Storage Class. If empty, uses cluster default.
+    storageClass: ""
+    # -- PVC Access Modes
+    accessModes:
+      - ReadWriteOnce
+    # -- PVC Storage Request size
+    size: 1Gi
+    # -- Custom PVC data source
+    dataSource: {}
+    # -- Use existing PVC instead of creating new one. If set, size/storageClass are ignored
+    existingClaim: ""
+    # -- Use hostPath instead of PVC
+    hostPath: ""
+    # -- hostPath type (DirectoryOrCreate, Directory, FileOrCreate, File, Socket, CharDevice, BlockDevice)
+    hostPathType: "DirectoryOrCreate"
+    # -- PV reclaim policy (Retain, Delete) - only used when hostPath is set
+    reclaimPolicy: "Retain"
+    # -- Annotations to add to the PVC
+    annotations: {}
+    # -- Selector to match existing PV. If set, PVC won't dynamically provision
+    selector: {}
   ## matomo:
   ##   env:
   ##     - name: BAR
@@ -60,39 +131,159 @@ matomo:
   ##     name: matomo-license
   ##     key: matomo-license
   license:
-  ingress:
-    enabled: true
-    extralabels: {}
-    annotations: {}
   cli:
     replicas: 1
     enabled: true
+    # -- Pod-level labels for CLI pods
+    podLabels: {}
+    # -- Pod-level annotations for CLI pods
+    podAnnotations: {}
+    # -- Node selector for CLI pods (overrides global nodeSelector)
+    nodeSelector: {}
+    # -- Tolerations for CLI pods (overrides global tolerations)
+    tolerations: []
+    resources: {}
   cronJobs:
     coreArchive:
       enabled: true
-      labels:
-        name: matomo-jobs-corearchive
-        instance: matomo
-        component: cronjob
-        partOf: matomo
-        managedBy: helm
+      # -- Pod-level labels for coreArchive CronJob pods
+      podLabels: {}
+      # -- Pod-level annotations for coreArchive CronJob pods
+      podAnnotations: {}
+      # -- Node selector for coreArchive CronJob pods (overrides global nodeSelector)
+      nodeSelector: {}
+      # -- Tolerations for coreArchive CronJob pods (overrides global tolerations)
+      tolerations: []
       schedule: "*/60 * * * *"
       concurrencyPolicy: Allow
       activeDeadlineSeconds: 43200
       command: ./console core:archive --disable-scheduled-tasks
-    scheduledTasks:
+      resources: {}
+      # -- PHP ini configuration (zz-global.ini) for coreArchive cronjob
+      # Modify or extend as needed
       php:
+        config: |
+          expose_php=Off
+          opcache.memory_consumption=512
+          opcache.interned_strings_buffer=16
+          opcache.save_comments=1
+          opcache.jit_buffer_size=256M
+          opcache.jit=1235
+          max_execution_time=0
+          post_max_size=1500M
+          upload_max_filesize=32M
+          max_input_time=1800
+          max_file_uploads=300
+          memory_limit=2G
+          display_errors=Off
+          error_reporting=22527
+          mysqli.reconnect=On
+          mysqli.allow_local_infile=On
+          default_socket_timeout=20
+          max_input_vars=2000
+    scheduledTasks:
       enabled: true
-      labels:
-        name: matomo-jobs-scheduled-tasks
-        instance: matomo
-        component: cronjob
-        partOf: matomo
-        managedBy: helm
+      # -- Pod-level labels for scheduledTasks CronJob pods
+      podLabels: {}
+      # -- Pod-level annotations for scheduledTasks CronJob pods
+      podAnnotations: {}
+      # -- Node selector for scheduledTasks CronJob pods (overrides global nodeSelector)
+      nodeSelector: {}
+      # -- Tolerations for scheduledTasks CronJob pods (overrides global tolerations)
+      tolerations: []
       schedule: "*/60 * * * *"
       activeDeadlineSeconds: 43200
       command: ./console scheduled-tasks:run
+      resources: {}
+      # -- PHP ini configuration (zz-global.ini) for scheduledTasks cronjob
+      # Modify or extend as needed (typically needs higher memory than other cronjobs)
+      php:
+        config: |
+          expose_php=Off
+          opcache.memory_consumption=512
+          opcache.interned_strings_buffer=16
+          opcache.save_comments=1
+          opcache.jit_buffer_size=256M
+          opcache.jit=1235
+          max_execution_time=0
+          post_max_size=1500M
+          upload_max_filesize=32M
+          max_input_time=1800
+          max_file_uploads=300
+          memory_limit=4G
+          display_errors=Off
+          error_reporting=22527
+          mysqli.reconnect=On
+          mysqli.allow_local_infile=On
+          default_socket_timeout=20
+          max_input_vars=2000
   dashboard:
+    enabled: true
+    replicas: 1
+    # -- Pod-level labels for dashboard pods
+    podLabels: {}
+    # -- Pod-level annotations for dashboard pods
+    podAnnotations: {}
+    # -- Node selector for dashboard pods (overrides global nodeSelector)
+    nodeSelector: {}
+    # -- Tolerations for dashboard pods (overrides global tolerations)
+    tolerations: []
+    # -- PHP ini configuration (zz-global.ini) for dashboard
+    # Modify or extend as needed
+    php:
+      config: |
+        expose_php=Off
+        opcache.memory_consumption=512
+        opcache.interned_strings_buffer=16
+        opcache.save_comments=1
+        opcache.jit_buffer_size=256M
+        opcache.jit=1235
+        max_execution_time=300
+        post_max_size=1500M
+        upload_max_filesize=32M
+        max_input_time=3600
+        max_file_uploads=300
+        memory_limit=2G
+        display_errors=Off
+        error_reporting=22527
+        mysqli.reconnect=On
+        mysqli.allow_local_infile=On
+        default_socket_timeout=20
+        max_input_vars=2000
+    # -- FPM metrics exporter configuration
+    fpmMetrics:
+      enabled: true
+      # -- FPM metrics exporter image registry (overrides global.imageRegistry)
+      imageRegistry: ""
+      image: hipages/php-fpm_exporter:2.2.0
+      # -- Image pull policy for dashboard FPM metrics (overrides matomo.imagePullPolicy and global.imagePullPolicy)
+      imagePullPolicy: ''
+      # -- Port for FPM metrics exporter
+      port: 9253
+      # -- Container securityContext for FPM metrics sidecar (overrides defaults when set)
+      securityContext: {}
+      resources:
+        limits:
+          memory: 128Mi
+        requests:
+          cpu: 15m
+          memory: 32Mi
+      # -- ServiceMonitor configuration for Prometheus Operator
+      serviceMonitor:
+        # -- Enable ServiceMonitor creation
+        enabled: false
+        # -- Additional labels for ServiceMonitor (e.g., release: prometheus)
+        additionalLabels: {}
+        # -- Scrape interval
+        interval: 30s
+        # -- Scrape timeout
+        scrapeTimeout: 10s
+        # -- HonorLabels chooses the metric's labels on collisions with target labels
+        honorLabels: false
+        # -- Additional relabeling configs
+        relabelings: []
+        # -- Metric relabeling configs
+        metricRelabelings: []
     sidecars: []
     ## added like this:
     # sidecars:
@@ -106,18 +297,84 @@ matomo:
     #     requests:
     #       cpu: 40m
     #       memory: 32Mi
-    enabled: true
-    replicas: 1
-    loadbalancer: false
-    hostname: my.host
-    tls: false
+    # -- Ingress configuration for dashboard
+    ingress:
+      # -- Enable Ingress for dashboard (only applies when dashboard.enabled is true)
+      enabled: true
+      # -- Hostname for dashboard ingress
+      hostname: my.host
+      # -- Enable TLS for dashboard ingress
+      tls: false
+      # -- TLS secret name for dashboard ingress
+      secretName: ""
+      # -- Ingress class name for dashboard
+      ingressClassName: ""
+      # -- Path for dashboard ingress
+      path: "/"
+      # -- Path type for dashboard ingress
+      pathType: ImplementationSpecific
+      # -- Extra paths to prepend to dashboard ingress (useful for additional backends)
+      extraPaths: []
+      # extraPaths:
+      #   - path: /api
+      #     pathType: Prefix
+      #     backend:
+      #       service:
+      #         name: api-service
+      #         port:
+      #           number: 8080
+      # -- Extra labels for dashboard Ingress resource metadata
+      extraLabels: {}
+      # -- Dashboard-specific ingress annotations
+      annotations:
+        nginx.ingress.kubernetes.io/use-regex: "true"
+        nginx.ingress.kubernetes.io/enable-cors: "true"
+        nginx.ingress.kubernetes.io/proxy-body-size: "200m"
+        nginx.ingress.kubernetes.io/proxy-read-timeout: "700"
+        digitalist.cloud/instance: "matomo"
+      # -- IP whitelist for dashboard ingress (CIDR notation)
+      whitelist: ""
+    # -- Service configuration for dashboard
+    service:
+      # -- Service type (ClusterIP, NodePort, LoadBalancer)
+      type: ClusterIP
+      # -- Service port
+      port: 8080
+      # -- Service target port (container port)
+      targetPort: 8080
+      # -- Service protocol
+      protocol: TCP
+      # -- Node port (only for NodePort/LoadBalancer type, leave empty for auto-assignment)
+      nodePort: ""
+      # -- Session affinity (None, ClientIP)
+      sessionAffinity: None
+      # -- Session affinity config (e.g., ClientIP timeout)
+      sessionAffinityConfig: {}
+        # clientIP:
+        #   timeoutSeconds: 10800
+      # -- Service annotations
+      annotations: {}
+      # -- External traffic policy (Cluster, Local) - for LoadBalancer/NodePort
+      externalTrafficPolicy: ""
+      # -- Load balancer IP (for LoadBalancer type)
+      loadBalancerIP: ""
+      # -- Load balancer source ranges (CIDR blocks allowed to access LoadBalancer)
+      loadBalancerSourceRanges: []
+      # -- Cluster IP (set to "None" for headless service, leave empty for auto-assignment)
+      clusterIP: ""
+    # -- Initial admin user configuration
     firstuser:
       username: admin
       password: admin123
       email: foo@example.com
     nginx:
       nginxWorkerProcesses: 5
+      # -- Dashboard-specific nginx image registry (overrides nginx.imageRegistry and global.imageRegistry)
+      imageRegistry: ""
+      # -- Dashboard-specific nginx image (leave empty to use global nginx.image)
       image: ''
+      # -- Image pull policy for dashboard nginx (overrides nginx.imagePullPolicy and global.imagePullPolicy)
+      imagePullPolicy: ''
       # conf:
       #   nginx.conf: |
       #     worker_processes 5;
@@ -150,23 +407,154 @@ matomo:
           port: 8080
         initialDelaySeconds: 10
         periodSeconds: 5
-    ingressClassName: ""
-    ingress:
-      annotations:
-        digitalist.cloud/instance: "matomo"
   queuedTrackingMonitor:
     enabled: true
+    # -- Pod-level labels for queuedTrackingMonitor pods
+    podLabels: {}
+    # -- Pod-level annotations for queuedTrackingMonitor pods
+    podAnnotations: {}
+    # -- Node selector for queuedTrackingMonitor pods (overrides global nodeSelector)
+    nodeSelector: {}
+    # -- Tolerations for queuedTrackingMonitor pods (overrides global tolerations)
+    tolerations: []
+    resources:
+      requests:
+        memory: "128Mi"
+        cpu: "300m"
+      limits:
+        memory: "180Mi"
+        cpu: "500m"
   queuedTrackingProcess:
+    enabled: true
     replicas: 1
+    # -- Pod-level labels for queuedTrackingProcess pods
+    podLabels: {}
+    # -- Pod-level annotations for queuedTrackingProcess pods
+    podAnnotations: {}
+    # -- Node selector for queuedTrackingProcess pods (overrides global nodeSelector)
+    nodeSelector: {}
+    # -- Tolerations for queuedTrackingProcess pods (overrides global tolerations)
+    tolerations: []
+    resources:
+      requests:
+        memory: "128Mi"
+        cpu: "250m"
+      limits:
+        memory: "220Mi"
+        cpu: "1"
   tracker:
     enabled: true
     replicas: 1
-    hostname: my.host
-    tls: false
-    loadbalancer: false
+    # -- Pod-level labels for tracker pods
+    podLabels: {}
+    # -- Pod-level annotations for tracker pods
+    podAnnotations: {}
+    # -- Node selector for tracker pods (overrides global nodeSelector)
+    nodeSelector: {}
+    # -- Tolerations for tracker pods (overrides global tolerations)
+    tolerations: []
+    # -- Ingress configuration for tracker
+    ingress:
+      # -- Enable Ingress for tracker (only applies when tracker.enabled is true)
+      enabled: true
+      # -- Hostname for tracker ingress
+      hostname: my.host
+      # -- Enable TLS for tracker ingress
+      tls: false
+      # -- TLS secret name for tracker ingress
+      secretName: ""
+      # -- Ingress class name for tracker
+      ingressClassName: ""
+      # -- Path type for tracker ingress paths
+      pathType: ImplementationSpecific
+      # -- Extra paths to prepend to tracker ingress (useful for additional backends)
+      extraPaths: []
+      # extraPaths:
+      #   - path: /custom
+      #     pathType: Prefix
+      #     backend:
+      #       service:
+      #         name: custom-service
+      #         port:
+      #           number: 8080
+      # -- Extra labels for tracker Ingress resource metadata
+      extraLabels: {}
+      # -- Tracker-specific ingress annotations
+      annotations:
+        nginx.ingress.kubernetes.io/use-regex: "true"
+        digitalist.cloud/instance: "matomo"
+    # -- Service configuration for tracker
+    service:
+      # -- Service type (ClusterIP, NodePort, LoadBalancer)
+      type: ClusterIP
+      # -- Service port
+      port: 8080
+      # -- Service target port (container port)
+      targetPort: 8080
+      # -- Service protocol
+      protocol: TCP
+      # -- Node port (only for NodePort/LoadBalancer type, leave empty for auto-assignment)
+      nodePort: ""
+      # -- Session affinity (None, ClientIP)
+      sessionAffinity: None
+      # -- Session affinity config (e.g., ClientIP timeout)
+      sessionAffinityConfig: {}
+        # clientIP:
+        #   timeoutSeconds: 10800
+      # -- Service annotations
+      annotations: {}
+      # -- External traffic policy (Cluster, Local) - for LoadBalancer/NodePort
+      externalTrafficPolicy: ""
+      # -- Load balancer IP (for LoadBalancer type)
+      loadBalancerIP: ""
+      # -- Load balancer source ranges (CIDR blocks allowed to access LoadBalancer)
+      loadBalancerSourceRanges: []
+      # -- Cluster IP (set to "None" for headless service, leave empty for auto-assignment)
+      clusterIP: ""
+    # -- FPM metrics exporter configuration for tracker
+    fpmMetrics:
+      enabled: true
+      # -- FPM metrics exporter image registry for tracker (overrides global.imageRegistry)
+      imageRegistry: ""
+      image: hipages/php-fpm_exporter:2.2.0
+      # -- Image pull policy for tracker FPM metrics (overrides matomo.imagePullPolicy and global.imagePullPolicy)
+      imagePullPolicy: ''
+      # -- Port for FPM metrics exporter
+      port: 9253
+      # -- Container securityContext for FPM metrics sidecar (overrides defaults when set)
+      securityContext: {}
+      resources:
+        limits:
+          cpu: 40m
+          memory: 32Mi
+        requests:
+          cpu: 40m
+          memory: 32Mi
+      # -- ServiceMonitor configuration for Prometheus Operator
+      serviceMonitor:
+        # -- Enable ServiceMonitor creation
+        enabled: false
+        # -- Additional labels for ServiceMonitor (e.g., release: prometheus)
+        additionalLabels: {}
+        # -- Scrape interval
+        interval: 30s
+        # -- Scrape timeout
+        scrapeTimeout: 10s
+        # -- HonorLabels chooses the metric's labels on collisions with target labels
+        honorLabels: false
+        # -- Additional relabeling configs
+        relabelings: []
+        # -- Metric relabeling configs
+        metricRelabelings: []
     nginx:
       resources:
       nginxWorkerProcesses: 5
+      # -- Tracker-specific nginx image registry (overrides nginx.imageRegistry and global.imageRegistry)
+      imageRegistry: ""
+      # -- Tracker-specific nginx image (leave empty to use global nginx.image)
+      image: ''
+      # -- Image pull policy for tracker nginx (overrides nginx.imagePullPolicy and global.imagePullPolicy)
+      imagePullPolicy: ''
       livenessProbe:
         exec:
           command:
@@ -182,19 +570,38 @@ matomo:
           port: 8080
         initialDelaySeconds: 10
         periodSeconds: 5
+    # -- PHP-FPM pool configuration (zz-global.conf) for tracker
+    # Modify or extend as needed. Leave empty to use global matomo.phpfpm.config
     phpfpm:
-      type: ondemand
-      max_children: 75
-      process_idle_timeout: 600s
-      max_requests: 500
-    ingressClassName: ""
-    ingress:
-      annotations:
-        digitalist.cloud/instance: "matomo"
+      config: |
+        [www]
+        pm = ondemand
+        pm.max_children = 75
+        pm.start_servers = 5
+        pm.min_spare_servers = 5
+        pm.max_spare_servers = 75
+        pm.max_requests = 500
+        pm.process_idle_timeout = 600s
+        php_admin_value[memory_limit] = 2048M
+        pm.status_path = /status
+# -- Global nginx configuration (default for dashboard and tracker)
+# Can be overridden per-component via matomo.dashboard.nginx.* or matomo.tracker.nginx.*
 nginx:
+  # -- Nginx image registry (overrides global.imageRegistry if set)
+  imageRegistry: ""
+  # -- Nginx image (name and tag)
   image: digitalist/nginx:1.21.6
+  # -- Image pull policy for nginx containers (overrides global.imagePullPolicy)
+  imagePullPolicy: ''
   imagePullSecrets: []
+  # -- Run nginx container as user id
   runAsUser: 100
+  # -- Container securityContext for Nginx containers (overrides defaults when set)
+  securityContext: {}
+  #   runAsUser: 100
+  #   runAsNonRoot: true
+  #   allowPrivilegeEscalation: false
+  #   privileged: false
 db:
   hostname: matomo-db-mysql
   password:
@@ -260,8 +667,8 @@ extraVolumeMounts: []
 #   mountPath: /usr/local/etc/php/conf.d/my.ini
 #   subPath: my.ini
 
-# -- Node labels for pod assignment.
+# -- Default node labels for pod assignment (used when per-resource nodeSelector is empty)
 nodeSelector: {}
 
-# -- Tolerations for pod assignment
+# -- Default tolerations for pod assignment (used when per-resource tolerations is empty)
 tolerations: []

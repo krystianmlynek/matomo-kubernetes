@@ -1,0 +1,23 @@
+{{- if and .Values.matomo.persistence.enabled .Values.matomo.persistence.hostPath (not .Values.matomo.persistence.existingClaim) -}}
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ include "common.names.fullname" . }}-matomo
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "persistent-volume" ) | nindent 4 }}
+  {{- if or .Values.matomo.persistence.annotations }}
+  annotations: {{- toYaml .Values.matomo.persistence.annotations | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if not (empty .Values.matomo.persistence.accessModes) }}
+  accessModes:
+  {{- range .Values.matomo.persistence.accessModes }}
+    - {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  capacity:
+    storage: {{ .Values.matomo.persistence.size | quote }}
+  persistentVolumeReclaimPolicy: {{ .Values.matomo.persistence.reclaimPolicy | default "Retain" }}
+  hostPath:
+    path: {{ .Values.matomo.persistence.hostPath | quote }}
+    type: {{ .Values.matomo.persistence.hostPathType | default "DirectoryOrCreate" }}
+{{- end -}}

@@ -1,0 +1,33 @@
+{{- if and .Values.matomo.persistence.enabled (not .Values.matomo.persistence.existingClaim) -}}
+kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: {{ include "common.names.fullname" . }}-matomo
+  namespace: {{.Values.namespace}}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "persistent-volume-claim" ) | nindent 4 }}
+  {{- if or .Values.matomo.persistence.annotations }}
+  annotations: {{- toYaml .Values.matomo.persistence.annotations | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.matomo.persistence.hostPath }}
+  storageClassName: ""
+  volumeName: {{ include "common.names.fullname" . }}-matomo
+  {{- else if .Values.matomo.persistence.storageClass }}
+  storageClassName: {{ .Values.matomo.persistence.storageClass | quote }}
+  {{- end }}
+  {{- if not (empty .Values.matomo.persistence.accessModes) }}
+  accessModes:
+  {{- range .Values.matomo.persistence.accessModes }}
+    - {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.matomo.persistence.size | quote }}
+  {{- if .Values.matomo.persistence.selector }}
+  selector: {{- toYaml .Values.matomo.persistence.selector | nindent 4 }}
+  {{- end -}}
+  {{- if .Values.matomo.persistence.dataSource }}
+  dataSource: {{- toYaml .Values.matomo.persistence.dataSource | nindent 4 }}
+  {{- end }}
+{{- end -}}

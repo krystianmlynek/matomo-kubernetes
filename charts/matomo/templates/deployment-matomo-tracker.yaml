@@ -3,46 +3,41 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: matomo-tracker
+  name: {{ include "common.names.fullname" . }}-tracker
   namespace: {{.Values.namespace}}
-  labels:
-    app: matomo-tracker
-{{- if .Values.matomo.extralabels }}
-{{ toYaml .Values.matomo.extralabels | indent 4 }}
-{{- end }}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "tracker" ) | nindent 4 }}
+  {{- if or .Values.matomo.extraAnnotations }}
+  annotations: {{- include "matomo.annotations.standard" ( dict "context" $ ) | nindent 4 }}
+  {{- end }}
 spec:
   replicas: {{.Values.matomo.tracker.replicas}}
   selector:
-    matchLabels:
-      app: matomo-tracker
+    matchLabels: {{- include "matomo.labels.matchLabels" ( dict "context" $ "component" "tracker" ) | nindent 6 }}
   template:
     metadata:
-      labels:
-        app: matomo-tracker
-{{- if .Values.matomo.extralabels }}
-{{ toYaml .Values.matomo.extralabels | indent 8 }}
-{{- end }}
-      annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/configmap-matomo.yaml") . | sha256sum }}
+      labels: {{- include "matomo.labels.pod" ( dict "componentLabels" .Values.matomo.tracker.podLabels "context" $ "component" "tracker" ) | nindent 8 }}
+      annotations: {{- include "matomo.annotations.pod" ( dict "componentAnnotations" .Values.matomo.tracker.podAnnotations "context" $ "checksumConfig" true ) | nindent 8 }}
     spec:
 {{ include "matomo.init" . | nindent 6 }}
       containers:
+      {{- if .Values.matomo.tracker.fpmMetrics.enabled }}
       - name: fpm-metrics
         securityContext:
-          runAsUser: {{.Values.matomo.runAsUser}}
-          privileged: false
-          allowPrivilegeEscalation: false
-        image: hipages/php-fpm_exporter:2.2.0
-        imagePullPolicy: Always
+          {{- include "matomo.securityContext.container" ( dict "context" $ "type" "matomo" "custom" .Values.matomo.tracker.fpmMetrics.securityContext ) | nindent 10 }}
+        image: {{ include "matomo.images.fpmMetrics" ( dict "fpmMetricsRoot" .Values.matomo.tracker.fpmMetrics "global" .Values.global ) }}
+        imagePullPolicy: {{ include "matomo.images.fpmMetrics.pullPolicy" ( dict "fpmMetricsRoot" .Values.matomo.tracker.fpmMetrics "matomoRoot" .Values.matomo "global" .Values.global ) }}
+        ports:
+        - name: metrics
+          containerPort: {{ .Values.matomo.tracker.fpmMetrics.port | default 9253 }}
+          protocol: TCP
+        {{- if .Values.matomo.tracker.fpmMetrics.resources }}
         resources:
-          limits:
-            cpu: 40m
-            memory: 32Mi
-          requests:
-            cpu: 40m
-            memory: 32Mi
+{{ toYaml .Values.matomo.tracker.fpmMetrics.resources | indent 10 }}
+        {{- end }}
+      {{- end }}
       - name: nginx
-        image: {{.Values.nginx.image}}
+        image: {{ include "matomo.images.nginx" ( dict "componentNginx" .Values.matomo.tracker.nginx "nginxRoot" .Values.nginx "global" .Values.global ) }}
+        imagePullPolicy: {{ include "matomo.images.nginx.pullPolicy" ( dict "componentNginx" .Values.matomo.tracker.nginx "nginxRoot" .Values.nginx "global" .Values.global ) }}
         {{- if .Values.matomo.tracker.nginx.resources }}
         resources:
 {{ toYaml .Values.matomo.tracker.nginx.resources | indent 10 }}
@@ -54,9 +49,7 @@ spec:
         livenessProbe: {{- toYaml . | nindent 10 }}
         {{- end }}
         securityContext:
-          runAsUser: {{.Values.nginx.runAsUser}}
-          privileged: false
-          allowPrivilegeEscalation: false
+          {{- include "matomo.securityContext.container" ( dict "context" $ "type" "nginx" "custom" .Values.nginx.securityContext ) | nindent 10 }}
         volumeMounts:
           - name: nginx-conf
             mountPath: /etc/nginx/nginx.conf
@@ -70,22 +63,20 @@ spec:
             mountPath: /etc/nginx/mime.types
             subPath: mime.types
             readOnly: true
-          - name: static-data
+          - name: matomo-data
             mountPath: /var/www/html
             readOnly: true
         ports:
-        - containerPort: 8080
+        - containerPort: {{ .Values.matomo.tracker.service.targetPort }}
       - name: matomo
-        image: {{.Values.matomo.image}}
+        image: {{ include "matomo.images.image" ( dict "imageRoot" .Values.matomo "global" .Values.global ) }}
+        imagePullPolicy: {{ include "matomo.images.pullPolicy" ( dict "imageRoot" .Values.matomo "global" .Values.global ) }}
         {{- if .Values.matomo.tracker.resources }}
         resources:
 {{ toYaml .Values.matomo.tracker.resources | indent 10 }}
         {{- end }}
         securityContext:
-          runAsUser: {{.Values.matomo.runAsUser}}
-          privileged: false
-          allowPrivilegeEscalation: false
-        imagePullPolicy: Always
+          {{- include "matomo.securityContext.container" ( dict "context" $ "type" "matomo" "custom" .Values.matomo.securityContext ) | nindent 10 }}
         env:
         - name: MATOMO_DB_PASSWORD
           valueFrom:
@@ -106,7 +97,7 @@ spec:
         {{- end }}
         command: [ 'sh' , '-c' , 'supervisord -n' ]
         volumeMounts:
-          - name: static-data
+          - name: matomo-data
             mountPath: /var/www/html
           - name: matomo-supervisor-tracker
             mountPath: /etc/supervisor.d
@@ -121,55 +112,41 @@ spec:
         readinessProbe: {{- toYaml . | nindent 10 }}
         {{- end }}
 {{ include "matomo.images.pullSecrets" ( dict "images" (list .Values.matomo) "global" .Values.global) | nindent 6 }}
-      {{- with .Values.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .Values.tolerations }}
-      tolerations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      {{- include "matomo.nodeSelector" ( dict "context" $ "componentValue" .Values.matomo.tracker.nodeSelector ) | nindent 6 }}
+      {{- include "matomo.tolerations" ( dict "context" $ "componentValue" .Values.matomo.tracker.tolerations ) | nindent 6 }}
       volumes:
       - name: nginx-conf
         configMap:
-          name: nginx-matomo-tracker
+          name: {{ include "common.names.fullname" . }}-nginx-tracker
           items:
           - key: nginx.conf
             path: nginx.conf
       - name: fastcgi-params
         configMap:
-          name: nginx-matomo-tracker
+          name: {{ include "common.names.fullname" . }}-nginx-tracker
           items:
           - key: fastcgi_params
             path: fastcgi_params
       - name: mime-types
         configMap:
-          name: nginx-matomo-tracker
+          name: {{ include "common.names.fullname" . }}-nginx-tracker
           items:
           - key: mime.types
             path: mime.types
       - name: matomo-configuration
         configMap:
-          name: matomo-configuration
-      - name: static-data
+          name: {{ include "common.names.fullname" . }}-configuration
+      - name: matomo-data
+        {{- if .Values.matomo.persistence.enabled }}
+        persistentVolumeClaim:
+          claimName: {{ .Values.matomo.persistence.existingClaim | default (printf "%s-matomo" (include "common.names.fullname" .)) }}
+        {{- else }}
         emptyDir: {}
+        {{- end }}
       - name: matomo-supervisor-tracker
         configMap:
-          name: matomo-supervisor-tracker
+          name: {{ include "common.names.fullname" . }}-supervisor-tracker
       - name: matomo-phpfpm-tracker
         configMap:
-          name: matomo-phpfpm-tracker
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: matomo-tracker
-  labels:
-    app: matomo-tracker
-spec:
-  ports:
-    - port: 8080
-      protocol: TCP
-  selector:
-    app: matomo-tracker
+          name: {{ include "common.names.fullname" . }}-phpfpm-tracker
 {{- end -}}

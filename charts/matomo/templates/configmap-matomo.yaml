@@ -1,8 +1,12 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: matomo-configuration
+  name: {{ include "common.names.fullname" . }}-configuration
   namespace: {{.Values.namespace}}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "configuration" ) | nindent 4 }}
+  {{- if or .Values.matomo.extraAnnotations }}
+  annotations: {{- include "matomo.annotations.standard" ( dict "context" $ ) | nindent 4 }}
+  {{- end }}
 {{- if .Values.matomo.config }}
 data:
   install.json: |-

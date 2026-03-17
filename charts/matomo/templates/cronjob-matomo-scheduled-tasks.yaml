@@ -3,9 +3,12 @@
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: matomo-jobs-scheduled-tasks
+  name: {{ include "common.names.fullname" . }}-jobs-scheduled-tasks
   namespace: {{.Values.namespace}}
-  {{- template "matomo.labels" .Values.matomo.cronJobs.scheduledTasks.labels }}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "cronjob-scheduled-tasks" ) | nindent 4 }}
+  {{- if or .Values.matomo.extraAnnotations }}
+  annotations: {{- include "matomo.annotations.standard" ( dict "context" $ ) | nindent 4 }}
+  {{- end }}
 spec:
   schedule: {{quote .Values.matomo.cronJobs.scheduledTasks.schedule}}
   concurrencyPolicy: Forbid
@@ -15,16 +18,22 @@ spec:
     spec:
       activeDeadlineSeconds: {{.Values.matomo.cronJobs.scheduledTasks.activeDeadlineSeconds}}
       template:
+        metadata:
+          labels: {{- include "matomo.labels.pod" ( dict "componentLabels" .Values.matomo.cronJobs.scheduledTasks.podLabels "context" $ "component" "cronjob-scheduled-tasks" ) | nindent 12 }}
+{{- if .Values.matomo.cronJobs.scheduledTasks.labels }}
+{{ toYaml .Values.matomo.cronJobs.scheduledTasks.labels | indent 12 }}
+{{- end }}
+          annotations: {{- include "matomo.annotations.pod" ( dict "componentAnnotations" .Values.matomo.cronJobs.scheduledTasks.podAnnotations "context" $ "checksumConfig" true ) | nindent 12 }}
         spec:
+          securityContext:
+            fsGroup: {{.Values.matomo.runAsUser}}
 {{ include "matomo.init" . | nindent 10 }}
           containers:
           - name: matomo-jobs-scheduledtasks
-            image: {{.Values.matomo.image}}
-            imagePullPolicy: Always
+            image: {{ include "matomo.images.image" ( dict "imageRoot" .Values.matomo "global" .Values.global ) }}
+            imagePullPolicy: {{ include "matomo.images.pullPolicy" ( dict "imageRoot" .Values.matomo "global" .Values.global ) }}
             securityContext:
-              runAsUser: {{.Values.matomo.runAsUser}}
-              privileged: false
-              allowPrivilegeEscalation: false
+              {{- include "matomo.securityContext.container" ( dict "context" $ "type" "matomo" "custom" .Values.matomo.securityContext ) | nindent 14 }}
             command: [ 'sh' , '-c' , {{quote .Values.matomo.cronJobs.scheduledTasks.command}} ]
             env:
             - name: MARIADB_MATOMO_PASSWORD
@@ -38,28 +47,27 @@ spec:
 {{ toYaml .Values.matomo.cronJobs.scheduledTasks.resources | indent 14 }}
             {{- end }}
             volumeMounts:
-              - name: static-data
+              - name: matomo-data
                 mountPath: /var/www/html
               - name: matomo-scheduledtasks-php
                 mountPath: /usr/local/etc/php/conf.d/zz-global.ini
                 subPath: zz-global.ini
           restartPolicy: OnFailure
 {{ include "matomo.images.pullSecrets" ( dict "images" (list .Values.matomo) "global" .Values.global) | nindent 10 }}
-      {{- with .Values.nodeSelector }}
-          nodeSelector:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
-          {{- with .Values.tolerations }}
-          tolerations:
-            {{- toYaml . | nindent 12 }}
-          {{- end }}
+      {{- include "matomo.nodeSelector" ( dict "context" $ "componentValue" .Values.matomo.cronJobs.scheduledTasks.nodeSelector ) | nindent 10 }}
+      {{- include "matomo.tolerations" ( dict "context" $ "componentValue" .Values.matomo.cronJobs.scheduledTasks.tolerations ) | nindent 10 }}
           volumes:
           - name: matomo-configuration
             configMap:
-              name: matomo-configuration
-          - name: static-data
+              name: {{ include "common.names.fullname" . }}-configuration
+          - name: matomo-data
+            {{- if .Values.matomo.persistence.enabled }}
+            persistentVolumeClaim:
+              claimName: {{ .Values.matomo.persistence.existingClaim | default (printf "%s-matomo" (include "common.names.fullname" .)) }}
+            {{- else }}
             emptyDir: {}
+            {{- end }}
           - name: matomo-scheduledtasks-php
             configMap:
-              name: matomo-scheduledtasks-php
+              name: {{ include "common.names.fullname" . }}-scheduledtasks-php
 {{- end -}}

@@ -19,6 +19,15 @@ secret, even if you just public matomo images.
 * NOTES.txt added to give some information after install and upgrade.
 * Change cause removed as part of the chart.
 
+### Version 12.0.0 (major chart refactor)
+* **Services:** `loadbalancer` removed; use `matomo.dashboard.service` and `matomo.tracker.service` (type, port, targetPort, sessionAffinity, etc.). Dedicated service resources: dashboard, tracker, CLI, and metrics.
+* **Ingress:** Configuration is per-resource only (`matomo.dashboard.ingress`, `matomo.tracker.ingress`). Global `matomo.ingress.enabled` removed; use each ingress's `enabled` and related fields.
+* **Persistence:** New PV/PVC templates; optional hostPath-backed PV. `matomo.persistence` includes hostPath, accessModes, reclaimPolicy. For multiple pods, use ReadWriteMany or schedule all Matomo pods on the same node (e.g. global nodeSelector).
+* **Scheduling:** `nodeSelector` and `tolerations` are global defaults; per-resource values (e.g. `matomo.dashboard.nodeSelector`) override when set.
+* **Security and init:** `matomo.securityContext`, `nginx.securityContext`, and `matomo.initResources` (and init imagePullPolicy) are configurable.
+* **Prometheus:** Optional ServiceMonitors for dashboard/tracker FPM metrics; enable and set `additionalLabels` (e.g. `release: kube-prometheus-stack`) for Prometheus Operator discovery.
+* **PHP / nginx:** PHP and PHP-FPM use full config blocks; nginx listen port is driven by `service.targetPort`.
+
 ## Dependencies
 
 You need MySQL or MariaDB running, in the cluster our outside, also we recommend to use Redis for Queuedtracking and caching.
@@ -61,69 +70,95 @@ helm upgrade --namespace=mynamespace -f overrides.yaml -i my-matomo matomo-kuber
 ```
 
 
-## Matomo - File structure (`matomo` directory)
+## Matomo - File structure (`charts/matomo` directory)
 
 | File | Description |
 | ---- | ----------- |
-| `Chart.yaml` | Describes the chart name, version etc. |
-| `templates/configmap-matomo.yaml` | Contains the configuration for Matomo in a json-format, what plugins that should be activated etc. |
-| `templates/configmap-matomo-cronjob-php.yaml` | Contains the php conf file for the Matomo cronjobs. |
-| `templates/configmap-matomo-dashboard-php.yaml` | Contains the php conf file for the Matomo dashboard. |
-| `templates/configmap-nginx-matomo-dashboard.yaml` | Contains the nginx conf file for the Matomo dashboard. |
-| `templates/configmap-nginx-matomo-tracker.yaml` | Contains the nginx conf file for the Matomo tracker script. |
-| `templates/configmap-supervisor-queuedtrackingprocess.yaml` | Contains the supervisor.d config for the queuedtrackingprocess |
-| `templates/cronjob-matomo-backup-db.yaml` | Cronjob - For backing up database to Openstack Object storage. |
-| `templates/cronjob-matomo-corearchive.yaml` | Cronjob - Creates visitor reports in Matomo. |
-| `templates/cronjob-matomo-scheduled-tasks.yaml` | Cronjob - Runs scheduled tasks in Matomo, like sending e-mail reports on scheduled time. |
-| `templates/deployment-matomo-dashboard.yaml` | Deployment specification for the Matomo dashboard pods. |
-| `templates/deployment-matomo-queuedtrackingprocess.yaml` | Deployment for the queuedtrackingprocess for Matomo. |
-| `templates/deployment-matomo-tracker.yaml` | Deployment for the matomo tracker js/php files. |
-| `templates/ingress-matomo-dashboard.yaml` | Ingress for the Matomo dashboard |
-| `templates/ingress-matomo-tracker.yaml` | Ingress for the matomo tracker. |
-| `Values.yaml` | Here  you can change most common things we need to change in the templates like "Change cause" and image for Matomo, instead of digging through all YAML files in the templates-directory. |
+| `Chart.yaml` | Chart name, version, and metadata. |
+| `values.yaml` | Default values; override with `-f` or `--set`. |
+| `templates/_helpers.tpl` | Shared template helpers (labels, images, security, init). |
+| `templates/persistent-volume-matomo.yaml` | PersistentVolume (when persistence.hostPath is set). |
+| `templates/persistent-volume-claim-matomo.yaml` | PersistentVolumeClaim for Matomo data. |
+| `templates/service-matomo-dashboard.yaml` | Service for the dashboard. |
+| `templates/service-matomo-tracker.yaml` | Service for the tracker. |
+| `templates/service-matomo-cli.yaml` | Service for the CLI. |
+| `templates/service-matomo-dashboard-metrics.yaml` | Service exposing dashboard FPM metrics. |
+| `templates/service-matomo-tracker-metrics.yaml` | Service exposing tracker FPM metrics. |
+| `templates/servicemonitor-matomo-dashboard-metrics.yaml` | Prometheus ServiceMonitor for dashboard FPM metrics. |
+| `templates/servicemonitor-matomo-tracker-metrics.yaml` | Prometheus ServiceMonitor for tracker FPM metrics. |
+| `templates/configmap-matomo.yaml` | Matomo configuration (plugins, install options) in JSON format. |
+| `templates/configmap-matomo-cronjob-php.yaml` | PHP ini for coreArchive cronjob. |
+| `templates/configmap-matomo-dashboard-php.yaml` | PHP ini for the dashboard. |
+| `templates/configmap-matomo-phpfpm.yaml` | PHP-FPM pool config (dashboard / coreArchive). |
+| `templates/configmap-matomo-phpfpm-tracker.yaml` | PHP-FPM pool config for the tracker. |
+| `templates/configmap-matomo-scheduledtasks-php.yaml` | PHP ini for scheduled-tasks cronjob. |
+| `templates/configmap-nginx-matomo-dashboard.yaml` | Nginx config for the dashboard. |
+| `templates/configmap-nginx-matomo-tracker.yaml` | Nginx config for the tracker. |
+| `templates/configmap-supervisor-tracker.yaml` | Supervisor config for the tracker. |
+| `templates/configmap-supervisor-queuedtrackingprocess.yaml` | Supervisor config for queued tracking process. |
+| `templates/configmap-supervisor-queuedtrackingmonitor.yaml` | Supervisor config for queued tracking monitor. |
+| `templates/cronjob-matomo-corearchive.yaml` | CronJob for core:archive (visitor reports). |
+| `templates/cronjob-matomo-scheduled-tasks.yaml` | CronJob for scheduled tasks (e.g. email reports). |
+| `templates/deployment-matomo-dashboard.yaml` | Deployment for the dashboard pods. |
+| `templates/deployment-matomo-tracker.yaml` | Deployment for the tracker pods. |
+| `templates/deployment-matomo-cli.yaml` | Deployment for the CLI pod. |
+| `templates/deployment-matomo-queuedtrackingprocess.yaml` | Deployment for queued tracking process. |
+| `templates/deployment-matomo-queuedtrackingmonitor.yaml` | Deployment for queued tracking monitor. |
+| `templates/ingress-matomo-dashboard.yaml` | Ingress for the dashboard. |
+| `templates/ingress-matomo-tracker.yaml` | Ingress for the tracker. |
+| `templates/post-install-job.yaml` | Post-install Job (e.g. site:add). |
+| `templates/pre-upgrade-job.yaml` | Pre-upgrade Job. |
+| `templates/configmaps-extras.yaml` | Extra ConfigMaps (optional). |
+| `templates/secrets-extra.yaml` | Extra secrets (optional). |
+| `templates/services-extra.yaml` | Extra services (optional). |
+| `templates/configmap-pre-upgrade-extras.yaml` | Extra pre-upgrade ConfigMap (optional). |
 
-## Matomo configuration (`matomo/values.yaml` file)
+## Matomo configuration
 
-Check file for default values.
+Default values and types are in [charts/matomo/values.yaml](charts/matomo/values.yaml). The [chart README](charts/matomo/README.md) has a Configuration overview and a full auto-generated Values table.
 
-| Key | Description |
-| --- | ----------- |
-| `changeCause` | Changes the change cause, which is added in all deployment files, will trigger a re-deployment of all pods. |
-| `namespace` | Describes what namespace Matomo should be deployed to. |
-| `nginxWorkerProcesses` | How many cpu cores should nginx use, should be same as number of cpu cores on server. |
-| `queuedTrackingProcess.numProcs` | How many processes should supervisor.d use for running `./console queuedtracking:process`. |
-| `matomo.image` | What image should all matomo pods use, default or a custom one (if you need premium plugins for example). |
-| `matomo.runAsUser` | Inside the matomo containers we want to run as a non root user. |
-| `matomo.installCommand` | The command that should run in the init container for all Matomo pods to install / run db migrations for Matomo |
-| `matomo.license.secretKeyRef.name` | Refers to a Kubernetes secret name for a Matomo premium plugin license key. |
-| `matomo.license.secretKeyRef.key` | Refers to the key inside above Kubernetes secret where the license key value is. |
-| `matomo.cronJobs.coreArchive.schedule` | Cronjob - Corearchive - How often should we run the `./console core:archive` cronjob. |
-| `matomo.cronJobs.coreArchive.activeDeadlineSeconds` | Cronjob - Corearchive - How long can the cronjob take before it dies. |
-| `matomo.cronJobs.coreArchive.command` | Cronjob - Corearchive - What command should we run? |
-| `matomo.cronJobs.scheduledTasks.schedule` | Cronjob - Scheduled tasks - How often should we run the `./console scheduled-tasks:run` cronjob. |
-| `matomo.cronJobs.scheduledTasks.activeDeadlineSeconds` | Cronjob - Scheduled tasks - How long can the cronjob take before it dies. |
-| `matomo.cronJobs.scheduledTasks.command` | Cronjob - Scheduled tasks - What command should we run? |
-| `matomo.cronJobs.swiftDbBackup.image` | Cronjob - swiftDbBackup - Define the image we should use for making database backups to Swift. |
-| `matomo.cronJobs.swiftDbBackup.schedule` | Cronjob - swiftDbBackup - How often should we run the database backup cronjob. |
-| `matomo.cronJobs.swiftDbBackup.namePrefix` | Cronjob - swiftDbBackup - What should the prefix of the filename on database backups? |
-| `matomo.cronJobs.swiftDbBackup.deleteBackupAfter` | Cronjob - swiftDbBackup - How many days should we keep the backups? |
-| `matomo.cronJobs.swiftDbBackup.openStackSecret` | Cronjob - swiftDbBackup - Name of the Kubernetes secret where the Openstack Swift authentication is. |
-| `matomo.dashboard.replicas` | Number of replicas we should run of the Matomo dashboard. |
-| `matomo.dashboard.hostname` | Hostname for the Matomo dashboard. |
-| `matomo.dashboard.tls` | Should we runt tls for the dashboard or not. |
-| `matomo.dashboard.firstuser.username` | What should the Username be for the admin user in Matomo. |
-| `matomo.dashboard.firstuser.password` | What should the Password be for the admin user in Matomo. |
-| `matomo.dashboard.firstuser.email` | What should the Email be for the admin user in Matomo. |
-| `matomo.queuedTrackingProcess.replicas` | How many replicas should we run for the queuedTrackingProcess pod. |
-| `matomo.tracker.replicas` | How many replicas should we run for the tracker pod. |
-| `matomo.tracker.hostname` | What should be the hostname be for the tracker pod. |
-| `matomo.tracker.tls` | Should we run tls for the tracker pod or not. |
-| `nginx.image` | What nginx image do we want to run in the nginx container we run in the Matomo dashboard / tracker pods. |
-| `nginx.runAsUser` | Inside the nginx containers we want to run as a non root user. |
-| `db.hostname` | Hostname for the database server |
-| `db.hostnameSlave` | Hostname for the slave database (which we run backups from). |
-| `db.password.secretKeyRef.name` | Name of the Kubernetes secret where we have our database password. |
-| `db.password.secretKeyRef.key` | Name of the key in the above Kubernetes secret where the database password value is. |
-| `db.name` | Database name for Matomo |
-| `db.username` | Username to use to access the Matomo database. |
-| `db.prefix` | Prefix for the Matomo database tables. |
+### All value blocks and keys
+
+| Block / key | Sub-keys / description |
+| ----------- | ---------------------- |
+| `namespace` | Namespace to deploy into (string). |
+| `global` | `imageRegistry`, `imagePullSecrets`, `imagePullPolicy`. |
+| `matomo` | Top-level Matomo settings (see below). |
+| `matomo.image`, `matomo.imageRegistry`, `matomo.imagePullPolicy`, `matomo.imagePullSecrets` | Image and pull settings (overridable by global). |
+| `matomo.runAsUser` | Run Matomo/PHP-FPM containers as this user ID. |
+| `matomo.securityContext` | Container securityContext (override defaults when set). |
+| `matomo.installCommand` | Init container install command. |
+| `matomo.initResources` | Init container `limits` and `requests`. |
+| `matomo.postInstallSleepTime`, `matomo.postInstallCommand`, `matomo.preUpgradeSleepTime`, `matomo.preUpgradeCommand` | Post-install and pre-upgrade hooks. |
+| `matomo.extralabels`, `matomo.extraAnnotations`, `matomo.podLabels`, `matomo.podAnnotations` | Labels and annotations for resources/pods. |
+| `matomo.phpfpm.config` | PHP-FPM pool config (multiline string; shared by dashboard and coreArchive). |
+| `matomo.persistence` | `enabled`, `storageClass`, `accessModes`, `size`, `dataSource`, `existingClaim`, `hostPath`, `hostPathType`, `reclaimPolicy`, `annotations`, `selector`. Use ReadWriteMany for multiple pods or pin to one node. |
+| `matomo.env` | List of env vars to inject. |
+| `matomo.license` | `secretKeyRef` for premium license. |
+| `matomo.cli` | `enabled`, `replicas`, `podLabels`, `podAnnotations`, `nodeSelector`, `tolerations`, `resources`. |
+| `matomo.cronJobs.coreArchive` | `enabled`, `podLabels`, `podAnnotations`, `nodeSelector`, `tolerations`, `schedule`, `concurrencyPolicy`, `activeDeadlineSeconds`, `command`, `resources`, `php.config`. |
+| `matomo.cronJobs.scheduledTasks` | Same structure as coreArchive; `php.config` often has higher memory. |
+| `matomo.dashboard` | `enabled`, `replicas`, `podLabels`, `podAnnotations`, `nodeSelector`, `tolerations`, `php.config`, `fpmMetrics`, `ingress`, `service`, `firstuser`, `nginx`, `sidecars`. |
+| `matomo.dashboard.fpmMetrics` | `enabled`, `imageRegistry`, `image`, `imagePullPolicy`, `port`, `securityContext`, `resources`, `serviceMonitor` (see below). |
+| `matomo.dashboard.fpmMetrics.serviceMonitor` | `enabled`, `additionalLabels`, `interval`, `scrapeTimeout`, `honorLabels`, `relabelings`, `metricRelabelings`. Set `additionalLabels` (e.g. `release: kube-prometheus-stack`) for Prometheus Operator. |
+| `matomo.dashboard.ingress` | `enabled`, `hostname`, `tls`, `secretName`, `ingressClassName`, `path`, `pathType`, `extraPaths`, `extraLabels`, `annotations`, `whitelist`. |
+| `matomo.dashboard.service` | `type`, `port`, `targetPort`, `protocol`, `nodePort`, `sessionAffinity`, `sessionAffinityConfig`, `annotations`, `externalTrafficPolicy`, `loadBalancerIP`, `loadBalancerSourceRanges`, `clusterIP`. |
+| `matomo.dashboard.firstuser` | `username`, `password`, `email`. |
+| `matomo.dashboard.nginx` | `nginxWorkerProcesses`, `imageRegistry`, `image`, `imagePullPolicy`, `conf`, `livenessProbe`, `readinessProbe`, `resources`. |
+| `matomo.queuedTrackingMonitor` | `enabled`, `podLabels`, `podAnnotations`, `nodeSelector`, `tolerations`, `resources`. |
+| `matomo.queuedTrackingProcess` | `enabled`, `replicas`, `podLabels`, `podAnnotations`, `nodeSelector`, `tolerations`, `resources`. |
+| `matomo.tracker` | `enabled`, `replicas`, `podLabels`, `podAnnotations`, `nodeSelector`, `tolerations`, `ingress`, `service`, `fpmMetrics`, `nginx`, `phpfpm.config`. |
+| `matomo.tracker.ingress` | Same shape as `matomo.dashboard.ingress` (no `path`; uses pathType for tracking paths). |
+| `matomo.tracker.service` | Same shape as `matomo.dashboard.service`. |
+| `matomo.tracker.fpmMetrics` | Same shape as `matomo.dashboard.fpmMetrics`. |
+| `matomo.tracker.nginx` | Same shape as `matomo.dashboard.nginx`. |
+| `matomo.tracker.phpfpm.config` | PHP-FPM pool config for tracker (optional; falls back to `matomo.phpfpm.config`). |
+| `nginx` | Global nginx defaults: `imageRegistry`, `image`, `imagePullPolicy`, `imagePullSecrets`, `runAsUser`, `securityContext`. Overridable by `matomo.dashboard.nginx.*` and `matomo.tracker.nginx.*`. |
+| `db` | `hostname`, `password.secretKeyRef` (`name`, `key`), `name`, `username`, `prefix`. |
+| `extraSecrets` | `create`, `data`. |
+| `extraServices` | List of extra Service definitions. |
+| `extraConfigMaps` | `create`, `data`. |
+| `extraVolumes` | List of extra volumes. |
+| `extraVolumeMounts` | List of extra volumeMounts. |
+| `nodeSelector` | Default node selector (used when per-resource `nodeSelector` is empty). |
+| `tolerations` | Default tolerations (used when per-resource `tolerations` is empty). |

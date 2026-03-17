@@ -1,8 +1,12 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: nginx-matomo-dashboard
+  name: {{ include "common.names.fullname" . }}-nginx-dashboard
   namespace: {{.Values.namespace}}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "dashboard" ) | nindent 4 }}
+  {{- if or .Values.matomo.extraAnnotations }}
+  annotations: {{- include "matomo.annotations.standard" ( dict "context" $ ) | nindent 4 }}
+  {{- end }}
 data:
 {{- if .Values.matomo.dashboard.nginx.conf }}
 {{ toYaml .Values.matomo.dashboard.nginx.conf | indent 2 }}
@@ -41,8 +45,8 @@ data:
       keepalive_timeout     0;
 
       server {
-        listen [::]:8080 default_server;
-        listen 8080 default_server;
+        listen [::]:{{ .Values.matomo.dashboard.service.targetPort }} default_server;
+        listen {{ .Values.matomo.dashboard.service.targetPort }} default_server;
         server_name _;
         root /var/www/html;
         index index.php;

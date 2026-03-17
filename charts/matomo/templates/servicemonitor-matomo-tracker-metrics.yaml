@@ -1,0 +1,32 @@
+{{- if and .Values.matomo.tracker.enabled .Values.matomo.tracker.fpmMetrics.enabled .Values.matomo.tracker.fpmMetrics.serviceMonitor.enabled -}}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "common.names.fullname" . }}-tracker-metrics
+  namespace: {{ .Values.namespace }}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "tracker-metrics" ) | nindent 4 }}
+    {{- if .Values.matomo.tracker.fpmMetrics.serviceMonitor.additionalLabels }}
+    {{- toYaml .Values.matomo.tracker.fpmMetrics.serviceMonitor.additionalLabels | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels: {{- include "matomo.labels.matchLabels" ( dict "context" $ "component" "tracker-metrics" ) | nindent 6 }}
+  endpoints:
+  - port: metrics
+    path: /metrics
+    {{- if .Values.matomo.tracker.fpmMetrics.serviceMonitor.interval }}
+    interval: {{ .Values.matomo.tracker.fpmMetrics.serviceMonitor.interval }}
+    {{- end }}
+    {{- if .Values.matomo.tracker.fpmMetrics.serviceMonitor.scrapeTimeout }}
+    scrapeTimeout: {{ .Values.matomo.tracker.fpmMetrics.serviceMonitor.scrapeTimeout }}
+    {{- end }}
+    {{- if .Values.matomo.tracker.fpmMetrics.serviceMonitor.honorLabels }}
+    honorLabels: {{ .Values.matomo.tracker.fpmMetrics.serviceMonitor.honorLabels }}
+    {{- end }}
+    {{- if .Values.matomo.tracker.fpmMetrics.serviceMonitor.relabelings }}
+    relabelings: {{- toYaml .Values.matomo.tracker.fpmMetrics.serviceMonitor.relabelings | nindent 4 }}
+    {{- end }}
+    {{- if .Values.matomo.tracker.fpmMetrics.serviceMonitor.metricRelabelings }}
+    metricRelabelings: {{- toYaml .Values.matomo.tracker.fpmMetrics.serviceMonitor.metricRelabelings | nindent 4 }}
+    {{- end }}
+{{- end -}}

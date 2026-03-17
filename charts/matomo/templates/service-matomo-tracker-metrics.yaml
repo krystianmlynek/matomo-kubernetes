@@ -1,0 +1,22 @@
+{{- if and .Values.matomo.tracker.enabled .Values.matomo.tracker.fpmMetrics.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "common.names.fullname" . }}-tracker-metrics
+  namespace: {{ .Values.namespace }}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "tracker-metrics" ) | nindent 4 }}
+  {{- if .Values.matomo.tracker.fpmMetrics.serviceMonitor.enabled }}
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "{{ .Values.matomo.tracker.fpmMetrics.port | default 9253 }}"
+    prometheus.io/path: "/metrics"
+  {{- end }}
+spec:
+  type: ClusterIP
+  ports:
+  - name: metrics
+    port: {{ .Values.matomo.tracker.fpmMetrics.port | default 9253 }}
+    targetPort: metrics
+    protocol: TCP
+  selector: {{- include "matomo.labels.matchLabels" ( dict "context" $ "component" "tracker" ) | nindent 4 }}
+{{- end -}}

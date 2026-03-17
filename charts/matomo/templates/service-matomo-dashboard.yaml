@@ -1,0 +1,43 @@
+{{- if .Values.matomo.dashboard.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "common.names.fullname" . }}-dashboard
+  namespace: {{.Values.namespace}}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "dashboard" ) | nindent 4 }}
+  {{- if .Values.matomo.dashboard.service.annotations }}
+  annotations:
+    {{- toYaml .Values.matomo.dashboard.service.annotations | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.matomo.dashboard.service.type }}
+  {{- if and (eq .Values.matomo.dashboard.service.type "ClusterIP") .Values.matomo.dashboard.service.clusterIP }}
+  clusterIP: {{ .Values.matomo.dashboard.service.clusterIP }}
+  {{- end }}
+  {{- if .Values.matomo.dashboard.service.sessionAffinity }}
+  sessionAffinity: {{ .Values.matomo.dashboard.service.sessionAffinity }}
+  {{- end }}
+  {{- if .Values.matomo.dashboard.service.sessionAffinityConfig }}
+  sessionAffinityConfig:
+    {{- toYaml .Values.matomo.dashboard.service.sessionAffinityConfig | nindent 4 }}
+  {{- end }}
+  {{- if and (or (eq .Values.matomo.dashboard.service.type "LoadBalancer") (eq .Values.matomo.dashboard.service.type "NodePort")) .Values.matomo.dashboard.service.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ .Values.matomo.dashboard.service.externalTrafficPolicy }}
+  {{- end }}
+  {{- if and (eq .Values.matomo.dashboard.service.type "LoadBalancer") .Values.matomo.dashboard.service.loadBalancerIP }}
+  loadBalancerIP: {{ .Values.matomo.dashboard.service.loadBalancerIP }}
+  {{- end }}
+  {{- if and (eq .Values.matomo.dashboard.service.type "LoadBalancer") .Values.matomo.dashboard.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml .Values.matomo.dashboard.service.loadBalancerSourceRanges | nindent 4 }}
+  {{- end }}
+  ports:
+    - port: {{ .Values.matomo.dashboard.service.port }}
+      targetPort: {{ .Values.matomo.dashboard.service.targetPort }}
+      protocol: {{ .Values.matomo.dashboard.service.protocol }}
+      name: http
+      {{- if and (or (eq .Values.matomo.dashboard.service.type "NodePort") (eq .Values.matomo.dashboard.service.type "LoadBalancer")) .Values.matomo.dashboard.service.nodePort }}
+      nodePort: {{ .Values.matomo.dashboard.service.nodePort }}
+      {{- end }}
+  selector: {{- include "matomo.labels.matchLabels" ( dict "context" $ "component" "dashboard" ) | nindent 4 }}
+{{- end -}}

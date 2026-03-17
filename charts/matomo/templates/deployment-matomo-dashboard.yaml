@@ -3,55 +3,49 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: matomo-dashboard
+  name: {{ include "common.names.fullname" . }}-dashboard
   namespace: {{.Values.namespace}}
-  labels:
-    app: matomo-dashboard
-{{- if .Values.matomo.extralabels }}
-{{ toYaml .Values.matomo.extralabels | indent 4 }}
-{{- end }}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "dashboard" ) | nindent 4 }}
+  {{- if or .Values.matomo.extraAnnotations }}
+  annotations: {{- include "matomo.annotations.standard" ( dict "context" $ ) | nindent 4 }}
+  {{- end }}
 spec:
   replicas: {{.Values.matomo.dashboard.replicas}}
   selector:
-    matchLabels:
-      app: matomo-dashboard
+    matchLabels: {{- include "matomo.labels.matchLabels" ( dict "context" $ "component" "dashboard" ) | nindent 6 }}
   template:
     metadata:
-      labels:
-        app: matomo-dashboard
-{{- if .Values.matomo.extralabels }}
-{{ toYaml .Values.matomo.extralabels | indent 8 }}
-{{- end }}
-      annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/configmap-matomo.yaml") . | sha256sum }}
+      labels: {{- include "matomo.labels.pod" ( dict "componentLabels" .Values.matomo.dashboard.podLabels "context" $ "component" "dashboard" ) | nindent 8 }}
+      annotations: {{- include "matomo.annotations.pod" ( dict "componentAnnotations" .Values.matomo.dashboard.podAnnotations "context" $ "checksumConfig" true ) | nindent 8 }}
     spec:
+      securityContext:
+        fsGroup: {{.Values.matomo.runAsUser}}
 {{ include "matomo.init" . | nindent 6 }}
       containers:
         {{- if .Values.matomo.dashboard.sidecars }}
 {{ toYaml .Values.matomo.dashboard.sidecars | indent 6 }}
         {{- end }}
+        {{- if .Values.matomo.dashboard.fpmMetrics.enabled }}
       - name: fpm-metrics
         securityContext:
-          runAsUser: {{.Values.matomo.runAsUser}}
-          privileged: false
-          allowPrivilegeEscalation: false
-        image: hipages/php-fpm_exporter:2.2.0
-        imagePullPolicy: Always
+          {{- include "matomo.securityContext.container" ( dict "context" $ "type" "matomo" "custom" .Values.matomo.dashboard.fpmMetrics.securityContext ) | nindent 10 }}
+        image: {{ include "matomo.images.fpmMetrics" ( dict "fpmMetricsRoot" .Values.matomo.dashboard.fpmMetrics "global" .Values.global ) }}
+        imagePullPolicy: {{ include "matomo.images.fpmMetrics.pullPolicy" ( dict "fpmMetricsRoot" .Values.matomo.dashboard.fpmMetrics "matomoRoot" .Values.matomo "global" .Values.global ) }}
         env:
         - name: PHP_FPM_FIX_PROCESS_COUNT
           value: "true"
+        ports:
+        - name: metrics
+          containerPort: {{ .Values.matomo.dashboard.fpmMetrics.port | default 9253 }}
+          protocol: TCP
+        {{- if .Values.matomo.dashboard.fpmMetrics.resources }}
         resources:
-          limits:
-            memory: 128Mi
-          requests:
-            cpu: 15m
-            memory: 32Mi
-      - name: nginx
-        {{- if .Values.matomo.dashboard.nginx.image }}
-        image: {{.Values.matomo.dashboard.nginx.image}}
-        {{ else }}
-        image: {{.Values.nginx.image}}
+{{ toYaml .Values.matomo.dashboard.fpmMetrics.resources | indent 10 }}
         {{- end }}
+        {{- end }}
+      - name: nginx
+        image: {{ include "matomo.images.nginx" ( dict "componentNginx" .Values.matomo.dashboard.nginx "nginxRoot" .Values.nginx "global" .Values.global ) }}
+        imagePullPolicy: {{ include "matomo.images.nginx.pullPolicy" ( dict "componentNginx" .Values.matomo.dashboard.nginx "nginxRoot" .Values.nginx "global" .Values.global ) }}
         {{- if .Values.nginx.resources }}
         resources:
 {{ toYaml .Values.nginx.resources | indent 10 }}
@@ -63,9 +57,7 @@ spec:
         livenessProbe: {{- toYaml . | nindent 10 }}
         {{- end }}
         securityContext:
-          runAsUser: {{.Values.nginx.runAsUser}}
-          privileged: false
-          allowPrivilegeEscalation: false
+          {{- include "matomo.securityContext.container" ( dict "context" $ "type" "nginx" "custom" .Values.nginx.securityContext ) | nindent 10 }}
         volumeMounts:
           - name: nginx-conf
             mountPath: /etc/nginx/nginx.conf
@@ -79,22 +71,20 @@ spec:
             mountPath: /etc/nginx/mime.types
             subPath: mime.types
             readOnly: true
-          - name: static-data
+          - name: matomo-data
             mountPath: /var/www/html
             readOnly: true
         ports:
-        - containerPort: 8080
+        - containerPort: {{ .Values.matomo.dashboard.service.targetPort }}
       - name: matomo
-        image: {{.Values.matomo.image}}
+        image: {{ include "matomo.images.image" ( dict "imageRoot" .Values.matomo "global" .Values.global ) }}
+        imagePullPolicy: {{ include "matomo.images.pullPolicy" ( dict "imageRoot" .Values.matomo "global" .Values.global ) }}
         {{- if .Values.matomo.resources }}
         resources:
 {{ toYaml .Values.matomo.resources | indent 10 }}
         {{- end }}
         securityContext:
-          runAsUser: {{.Values.matomo.runAsUser}}
-          privileged: false
-          allowPrivilegeEscalation: false
-        imagePullPolicy: Always
+          {{- include "matomo.securityContext.container" ( dict "context" $ "type" "matomo" "custom" .Values.matomo.securityContext ) | nindent 10 }}
         env:
           - name: MATOMO_DB_PASSWORD
             valueFrom:
@@ -117,7 +107,7 @@ spec:
         ports:
         - containerPort: 9000
         volumeMounts:
-          - name: static-data
+          - name: matomo-data
             mountPath: /var/www/html
           - name: matomo-phpfpm
             mountPath: /usr/local/etc/php-fpm.d/zz-global.conf
@@ -135,62 +125,44 @@ spec:
         readinessProbe: {{- toYaml . | nindent 10 }}
         {{- end }}
 {{ include "matomo.images.pullSecrets" ( dict "images" (list .Values.matomo) "global" .Values.global) | nindent 6 }}
-      {{- with .Values.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .Values.tolerations }}
-      tolerations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      {{- include "matomo.nodeSelector" ( dict "context" $ "componentValue" .Values.matomo.dashboard.nodeSelector ) | nindent 6 }}
+      {{- include "matomo.tolerations" ( dict "context" $ "componentValue" .Values.matomo.dashboard.tolerations ) | nindent 6 }}
       volumes:
       - name: nginx-conf
         configMap:
-          name: nginx-matomo-dashboard
+          name: {{ include "common.names.fullname" . }}-nginx-dashboard
           items:
           - key: nginx.conf
             path: nginx.conf
       - name: fastcgi-params
         configMap:
-          name: nginx-matomo-dashboard
+          name: {{ include "common.names.fullname" . }}-nginx-dashboard
           items:
           - key: fastcgi_params
             path: fastcgi_params
       - name: mime-types
         configMap:
-          name: nginx-matomo-dashboard
+          name: {{ include "common.names.fullname" . }}-nginx-dashboard
           items:
           - key: mime.types
             path: mime.types
       - name: matomo-configuration
         configMap:
-          name: matomo-configuration
+          name: {{ include "common.names.fullname" . }}-configuration
       - name: matomo-phpfpm
         configMap:
-          name: matomo-phpfpm
+          name: {{ include "common.names.fullname" . }}-phpfpm
       - name: matomo-dashboard-php
         configMap:
-          name: matomo-dashboard-php
-      - name: static-data
+          name: {{ include "common.names.fullname" . }}-dashboard-php
+      - name: matomo-data
+        {{- if .Values.matomo.persistence.enabled }}
+        persistentVolumeClaim:
+          claimName: {{ .Values.matomo.persistence.existingClaim | default (printf "%s-matomo" (include "common.names.fullname" .)) }}
+        {{- else }}
         emptyDir: {}
+        {{- end }}
 {{- if .Values.extraVolumes }}
 {{ toYaml .Values.extraVolumes | indent 6 }}
 {{- end }}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: matomo-dashboard
-  namespace: {{.Values.namespace}}
-  labels:
-    app: matomo-dashboard
-{{- if .Values.matomo.extralabels }}
-{{ toYaml .Values.matomo.extralabels | indent 4 }}
 {{- end }}
-spec:
-  ports:
-    - port: 8080
-      protocol: TCP
-  selector:
-    app: matomo-dashboard
-{{- end -}}
