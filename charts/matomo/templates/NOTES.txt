@@ -1,12 +1,12 @@
 Thank you for installing {{ .Chart.Name }} from Digitalist.
 
-{{- if empty (.Values.matomo.dashboard.hostname) -}}
+{{- if empty (.Values.matomo.dashboard.ingress.hostname) -}}
 ###############################################################################
 ### ERROR: You didn't provide a host for matomo dashboard ###
 ###############################################################################
 {{- end -}}
 
-{{- if empty (.Values.matomo.tracker.hostname) -}}
+{{- if empty (.Values.matomo.tracker.ingress.hostname) -}}
 ###############################################################################
 ### ERROR: You didn't provide a host for matomo tracker ###
 ###############################################################################

@@ -1,0 +1,43 @@
+{{- if .Values.matomo.tracker.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "common.names.fullname" . }}-tracker
+  namespace: {{.Values.namespace}}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "tracker" ) | nindent 4 }}
+  {{- if .Values.matomo.tracker.service.annotations }}
+  annotations:
+    {{- toYaml .Values.matomo.tracker.service.annotations | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.matomo.tracker.service.type }}
+  {{- if and (eq .Values.matomo.tracker.service.type "ClusterIP") .Values.matomo.tracker.service.clusterIP }}
+  clusterIP: {{ .Values.matomo.tracker.service.clusterIP }}
+  {{- end }}
+  {{- if .Values.matomo.tracker.service.sessionAffinity }}
+  sessionAffinity: {{ .Values.matomo.tracker.service.sessionAffinity }}
+  {{- end }}
+  {{- if .Values.matomo.tracker.service.sessionAffinityConfig }}
+  sessionAffinityConfig:
+    {{- toYaml .Values.matomo.tracker.service.sessionAffinityConfig | nindent 4 }}
+  {{- end }}
+  {{- if and (or (eq .Values.matomo.tracker.service.type "LoadBalancer") (eq .Values.matomo.tracker.service.type "NodePort")) .Values.matomo.tracker.service.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ .Values.matomo.tracker.service.externalTrafficPolicy }}
+  {{- end }}
+  {{- if and (eq .Values.matomo.tracker.service.type "LoadBalancer") .Values.matomo.tracker.service.loadBalancerIP }}
+  loadBalancerIP: {{ .Values.matomo.tracker.service.loadBalancerIP }}
+  {{- end }}
+  {{- if and (eq .Values.matomo.tracker.service.type "LoadBalancer") .Values.matomo.tracker.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml .Values.matomo.tracker.service.loadBalancerSourceRanges | nindent 4 }}
+  {{- end }}
+  ports:
+    - port: {{ .Values.matomo.tracker.service.port }}
+      targetPort: {{ .Values.matomo.tracker.service.targetPort }}
+      protocol: {{ .Values.matomo.tracker.service.protocol }}
+      name: http
+      {{- if and (or (eq .Values.matomo.tracker.service.type "NodePort") (eq .Values.matomo.tracker.service.type "LoadBalancer")) .Values.matomo.tracker.service.nodePort }}
+      nodePort: {{ .Values.matomo.tracker.service.nodePort }}
+      {{- end }}
+  selector: {{- include "matomo.labels.matchLabels" ( dict "context" $ "component" "tracker" ) | nindent 4 }}
+{{- end -}}

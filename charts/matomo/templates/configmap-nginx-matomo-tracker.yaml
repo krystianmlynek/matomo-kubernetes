@@ -1,8 +1,12 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: nginx-matomo-tracker
+  name: {{ include "common.names.fullname" . }}-nginx-tracker
   namespace: {{.Values.namespace}}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "tracker" ) | nindent 4 }}
+  {{- if or .Values.matomo.extraAnnotations }}
+  annotations: {{- include "matomo.annotations.standard" ( dict "context" $ ) | nindent 4 }}
+  {{- end }}
 data:
   nginx.conf: |
     worker_processes {{ .Values.matomo.tracker.nginx.nginxWorkerProcesses | default 5 }};
@@ -53,8 +57,8 @@ data:
         "~UserFeedback.getForm" 1;
       }
       server {
-        listen [::]:8080 default_server;
-        listen 8080 default_server;
+        listen [::]:{{ .Values.matomo.tracker.service.targetPort }} default_server;
+        listen {{ .Values.matomo.tracker.service.targetPort }} default_server;
         server_name _;
         root /var/www/html;
         index matomo.php;

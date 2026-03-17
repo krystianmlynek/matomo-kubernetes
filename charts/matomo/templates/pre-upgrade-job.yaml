@@ -2,32 +2,30 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: matomo-pre-upgrade
+  name: {{ include "common.names.fullname" . }}-pre-upgrade
   namespace: {{.Values.namespace}}
-  labels:
-    app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
-    app.kubernetes.io/instance: {{ .Release.Name | quote }}
-    app.kubernetes.io/version: {{ .Chart.AppVersion }}
-    helm.sh/chart: "{{ .Chart.Name }}-{{ .Chart.Version }}"
-    partOf: matomo
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "pre-upgrade-job" ) | nindent 4 }}
   annotations:
     "helm.sh/hook": pre-upgrade
     "helm.sh/hook-weight": "-5"
     "helm.sh/hook-delete-policy": hook-succeeded
+    {{- if .Values.matomo.extraAnnotations }}
+      {{- with .Values.matomo.extraAnnotations }}
+        {{- toYaml . | nindent 4 }}
+      {{- end }}
+    {{- end }}
 spec:
   template:
     metadata:
       name: "{{ .Release.Name }}"
-      labels:
-        app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
-        app.kubernetes.io/instance: {{ .Release.Name | quote }}
-        helm.sh/chart: "{{ .Chart.Name }}-{{ .Chart.Version }}"
+      labels: {{- include "matomo.labels.pod" ( dict "context" $ "component" "pre-upgrade-job" ) | nindent 8 }}
+      annotations: {{- include "matomo.annotations.pod" ( dict "context" $ "checksumConfig" true ) | nindent 8 }}
     spec:
       restartPolicy: Never
 {{ include "matomo.images.pullSecrets" ( dict "images" (list .Values.matomo) "global" .Values.global) | nindent 6 }}
       containers:
       - name: pre-upgrade-matomo
-        image: {{.Values.matomo.image}}
+        image: {{ include "matomo.images.image" ( dict "imageRoot" .Values.matomo "global" .Values.global ) }}
         volumeMounts:
         - name: matomo-startup-config
           mountPath: /var/www/html/config/config.ini.php
@@ -63,10 +61,10 @@ spec:
       volumes:
         - name: matomo-startup-config
           configMap:
-            name: matomo-startup-config
+            name: {{ include "common.names.fullname" . }}-startup-config
 {{ if  .Values.extraConfigMaps.create }}
         - name: matomo-pre-upgrade-additional-config-maps
           configMap:
-            name: matomo-pre-upgrade-additional-config-maps
+            name: {{ include "common.names.fullname" . }}-pre-upgrade-additional-config-maps
 {{- end }}
 {{- end -}}

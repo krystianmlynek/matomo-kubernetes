@@ -1,0 +1,22 @@
+{{- if and .Values.matomo.dashboard.enabled .Values.matomo.dashboard.fpmMetrics.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "common.names.fullname" . }}-dashboard-metrics
+  namespace: {{ .Values.namespace }}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "dashboard-metrics" ) | nindent 4 }}
+  {{- if .Values.matomo.dashboard.fpmMetrics.serviceMonitor.enabled }}
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "{{ .Values.matomo.dashboard.fpmMetrics.port | default 9253 }}"
+    prometheus.io/path: "/metrics"
+  {{- end }}
+spec:
+  type: ClusterIP
+  ports:
+  - name: metrics
+    port: {{ .Values.matomo.dashboard.fpmMetrics.port | default 9253 }}
+    targetPort: metrics
+    protocol: TCP
+  selector: {{- include "matomo.labels.matchLabels" ( dict "context" $ "component" "dashboard" ) | nindent 4 }}
+{{- end -}}

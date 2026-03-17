@@ -3,44 +3,32 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: matomo-queuedtracking-process
+  name: {{ include "common.names.fullname" . }}-queuedtracking-process
   namespace: {{.Values.namespace}}
-  labels:
-    app: matomo-queuedtracking-process
-{{- if .Values.matomo.extralabels }}
-{{ toYaml .Values.matomo.extralabels | indent 4 }}
-{{- end }}
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "queuedtracking-process" ) | nindent 4 }}
+  {{- if or .Values.matomo.extraAnnotations }}
+  annotations: {{- include "matomo.annotations.standard" ( dict "context" $ ) | nindent 4 }}
+  {{- end }}
 spec:
   replicas: {{.Values.matomo.queuedTrackingProcess.replicas}}
   selector:
-    matchLabels:
-      app: matomo-queuedtracking-process
+    matchLabels: {{- include "matomo.labels.matchLabels" ( dict "context" $ "component" "queuedtracking-process" ) | nindent 6 }}
   template:
     metadata:
-      labels:
-        app: matomo-queuedtracking-process
-{{- if .Values.matomo.extralabels }}
-{{ toYaml .Values.matomo.extralabels | indent 8 }}
-{{- end }}
-      annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/configmap-matomo.yaml") . | sha256sum }}
+      labels: {{- include "matomo.labels.pod" ( dict "componentLabels" .Values.matomo.queuedTrackingProcess.podLabels "context" $ "component" "queuedtracking-process" ) | nindent 8 }}
+      annotations: {{- include "matomo.annotations.pod" ( dict "componentAnnotations" .Values.matomo.queuedTrackingProcess.podAnnotations "context" $ "checksumConfig" true ) | nindent 8 }}
     spec:
 {{ include "matomo.init" . | nindent 6 }}
       containers:
       - name: matomo
-        image: {{.Values.matomo.image}}
+        image: {{ include "matomo.images.image" ( dict "imageRoot" .Values.matomo "global" .Values.global ) }}
+        imagePullPolicy: {{ include "matomo.images.pullPolicy" ( dict "imageRoot" .Values.matomo "global" .Values.global ) }}
+        {{- if .Values.matomo.queuedTrackingProcess.resources }}
         resources:
-          requests:
-            memory: "128Mi"
-            cpu: "250m"
-          limits:
-            memory: "220Mi"
-            cpu: "1"
+{{ toYaml .Values.matomo.queuedTrackingProcess.resources | indent 10 }}
+        {{- end }}
         securityContext:
-          runAsUser: {{.Values.matomo.runAsUser}}
-          privileged: false
-          allowPrivilegeEscalation: false
-        imagePullPolicy: Always
+          {{- include "matomo.securityContext.container" ( dict "context" $ "type" "matomo" "custom" .Values.matomo.securityContext ) | nindent 10 }}
         env:
         - name: MATOMO_DB_PASSWORD
           valueFrom:
@@ -62,27 +50,26 @@ spec:
 {{- include "matomo.license" . | nindent 8 }}
         command: [ 'sh' , '-c' , 'supervisord -n' ]
         volumeMounts:
-          - name: static-data
+          - name: matomo-data
             mountPath: /var/www/html
           - name: matomo-supervisor-queuedtrackingprocess
             mountPath: /etc/supervisor.d
             readOnly: true
 {{ include "matomo.images.pullSecrets" ( dict "images" (list .Values.matomo) "global" .Values.global) | nindent 6 }}
-      {{- with .Values.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with .Values.tolerations }}
-      tolerations:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+      {{- include "matomo.nodeSelector" ( dict "context" $ "componentValue" .Values.matomo.queuedTrackingProcess.nodeSelector ) | nindent 6 }}
+      {{- include "matomo.tolerations" ( dict "context" $ "componentValue" .Values.matomo.queuedTrackingProcess.tolerations ) | nindent 6 }}
       volumes:
       - name: matomo-configuration
         configMap:
-          name: matomo-configuration
-      - name: static-data
+          name: {{ include "common.names.fullname" . }}-configuration
+      - name: matomo-data
+        {{- if .Values.matomo.persistence.enabled }}
+        persistentVolumeClaim:
+          claimName: {{ .Values.matomo.persistence.existingClaim | default (printf "%s-matomo" (include "common.names.fullname" .)) }}
+        {{- else }}
         emptyDir: {}
+        {{- end }}
       - name: matomo-supervisor-queuedtrackingprocess
         configMap:
-          name: matomo-supervisor-queuedtrackingprocess
+          name: {{ include "common.names.fullname" . }}-supervisor-queuedtrackingprocess
 {{- end -}}

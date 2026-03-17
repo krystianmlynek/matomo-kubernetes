@@ -1,61 +1,44 @@
-{{- if .Values.matomo.ingress.enabled }}
+{{- if and .Values.matomo.dashboard.enabled (index .Values.matomo.dashboard.ingress "enabled" | default true) }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  labels:
-    app: matomo-dashboard
-{{- if .Values.matomo.ingress.extralabels }}
-{{ toYaml .Values.matomo.ingress.extralabels | indent 4 }}
-{{- end }}
-  name: matomo-dashboard
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "dashboard" "customLabels" .Values.matomo.dashboard.ingress.extraLabels ) | nindent 4 }}
+  name: {{ include "common.names.fullname" . }}-dashboard
   namespace: {{.Values.namespace}}
   annotations:
-    nginx.ingress.kubernetes.io/use-regex: "true"
-    nginx.ingress.kubernetes.io/enable-cors: "true"
-    nginx.ingress.kubernetes.io/proxy-body-size: 200m
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "700"
-    {{- if .Values.matomo.ingress.annotations }}
-      {{- with .Values.matomo.ingress.annotations }}
-        {{- toYaml . | nindent 4 }}
-      {{- end }}
-    {{- end }}
     {{- if .Values.matomo.dashboard.ingress.annotations }}
       {{- with .Values.matomo.dashboard.ingress.annotations }}
         {{- toYaml . | nindent 4 }}
       {{- end }}
     {{- end }}
-    {{- if .Values.matomo.dashboard.whitelist }}
-    nginx.ingress.kubernetes.io/whitelist-source-range: {{.Values.matomo.dashboard.whitelist | toPrettyJson}}
-    {{ else }}
-  {{- end }}
+    {{- if .Values.matomo.dashboard.ingress.whitelist }}
+    nginx.ingress.kubernetes.io/whitelist-source-range: {{.Values.matomo.dashboard.ingress.whitelist | toPrettyJson}}
+    {{- end }}
 spec:
-  {{- if .Values.matomo.dashboard.ingressClassName }}
-  ingressClassName: {{.Values.matomo.dashboard.ingressClassName}}
+  {{- if .Values.matomo.dashboard.ingress.ingressClassName }}
+  ingressClassName: {{.Values.matomo.dashboard.ingress.ingressClassName}}
   {{- end }}
   rules:
-  - host: {{.Values.matomo.dashboard.hostname}}
+  - host: {{.Values.matomo.dashboard.ingress.hostname}}
     http:
       paths:
-      - path: /
-        pathType: ImplementationSpecific
+      {{- if .Values.matomo.dashboard.ingress.extraPaths }}
+      {{- toYaml .Values.matomo.dashboard.ingress.extraPaths | nindent 6 }}
+      {{- end }}
+      - path: {{ .Values.matomo.dashboard.ingress.path }}
+        pathType: {{ .Values.matomo.dashboard.ingress.pathType }}
         backend:
           service:
-            {{- if .Values.matomo.dashboard.loadbalancer }}
-            name: matomo-dashboard-lb
+            name: {{ include "common.names.fullname" . }}-dashboard
             port:
-              number: 80
-              {{ else }}
-            name: matomo-dashboard
-            port:
-              number: 8080
-            {{- end }}
+              number: {{ .Values.matomo.dashboard.service.port }}
 
-  {{- if .Values.matomo.dashboard.tls }}
+  {{- if .Values.matomo.dashboard.ingress.tls }}
   tls:
   - hosts:
-    - {{.Values.matomo.dashboard.hostname}}
-    {{- if .Values.matomo.dashboard.secretName }}
-    secretName: {{.Values.matomo.dashboard.secretName}}
+    - {{.Values.matomo.dashboard.ingress.hostname}}
+    {{- if .Values.matomo.dashboard.ingress.secretName }}
+    secretName: {{.Values.matomo.dashboard.ingress.secretName}}
     {{- end -}}
   {{- end -}}
 {{- end -}}

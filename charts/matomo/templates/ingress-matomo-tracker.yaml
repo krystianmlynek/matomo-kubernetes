@@ -1,186 +1,89 @@
-{{- if .Values.matomo.ingress.enabled }}
+{{- if and .Values.matomo.tracker.enabled (index .Values.matomo.tracker.ingress "enabled" | default true) }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  labels:
-    app: matomo-tracker
-{{- if .Values.matomo.ingress.extralabels }}
-{{ toYaml .Values.matomo.ingress.extralabels | indent 4 }}
-{{- end }}
-  name: matomo-tracker
+  labels: {{- include "matomo.labels.standard" ( dict "context" $ "component" "tracker" "customLabels" .Values.matomo.tracker.ingress.extraLabels ) | nindent 4 }}
+  name: {{ include "common.names.fullname" . }}-tracker
   namespace: {{.Values.namespace}}
   annotations:
-    nginx.ingress.kubernetes.io/use-regex: "true"
-    {{- if .Values.matomo.ingress.annotations }}
-      {{- with .Values.matomo.ingress.annotations }}
-        {{- toYaml . | nindent 4 }}
-      {{- end }}
-    {{- end }}
     {{- if .Values.matomo.tracker.ingress.annotations }}
       {{- with .Values.matomo.tracker.ingress.annotations }}
         {{- toYaml . | nindent 4 }}
       {{- end }}
     {{- end }}
 spec:
-  {{- if .Values.matomo.tracker.ingressClassName }}
-  ingressClassName: {{.Values.matomo.tracker.ingressClassName}}
+  {{- if .Values.matomo.tracker.ingress.ingressClassName }}
+  ingressClassName: {{.Values.matomo.tracker.ingress.ingressClassName}}
   {{- end }}
   rules:
-  - host: {{.Values.matomo.tracker.hostname}}
+  - host: {{.Values.matomo.tracker.ingress.hostname}}
     http:
       paths:
+      {{- if .Values.matomo.tracker.ingress.extraPaths }}
+      {{- toYaml .Values.matomo.tracker.ingress.extraPaths | nindent 6 }}
+      {{- end }}
       - path: /index.php
-        pathType: ImplementationSpecific
+        pathType: {{ .Values.matomo.tracker.ingress.pathType }}
         backend:
           service:
-            {{- if .Values.matomo.tracker.loadbalancer }}
-            name: matomo-tracker-lb
-            port:
-              number: 80
-              {{ else }}
-            name: matomo-tracker
-            port:
-              number: 8080
-            {{- end }}
+            {{- include "matomo.tracker.ingress.backend" . | nindent 12 }}
       - path: /piwik.php
-        pathType: ImplementationSpecific
+        pathType: {{ .Values.matomo.tracker.ingress.pathType }}
         backend:
           service:
-            {{- if .Values.matomo.tracker.loadbalancer }}
-            name: matomo-tracker-lb
-            port:
-              number: 80
-              {{ else }}
-            name: matomo-tracker
-            port:
-              number: 8080
-            {{- end }}
+            {{- include "matomo.tracker.ingress.backend" . | nindent 12 }}
       - path: /piwik.js
-        pathType: ImplementationSpecific
+        pathType: {{ .Values.matomo.tracker.ingress.pathType }}
         backend:
           service:
-            {{- if .Values.matomo.tracker.loadbalancer }}
-            name: matomo-tracker-lb
-            port:
-              number: 80
-              {{ else }}
-            name: matomo-tracker
-            port:
-              number: 8080
-            {{- end }}
+            {{- include "matomo.tracker.ingress.backend" . | nindent 12 }}
       - path: /matomo.php
-        pathType: ImplementationSpecific
+        pathType: {{ .Values.matomo.tracker.ingress.pathType }}
         backend:
           service:
-            {{- if .Values.matomo.tracker.loadbalancer }}
-            name: matomo-tracker-lb
-            port:
-              number: 80
-              {{ else }}
-            name: matomo-tracker
-            port:
-              number: 8080
-            {{- end }}
+            {{- include "matomo.tracker.ingress.backend" . | nindent 12 }}
       - path: /matomo.js
-        pathType: ImplementationSpecific
+        pathType: {{ .Values.matomo.tracker.ingress.pathType }}
         backend:
           service:
-            {{- if .Values.matomo.tracker.loadbalancer }}
-            name: matomo-tracker-lb
-            port:
-              number: 80
-              {{ else }}
-            name: matomo-tracker
-            port:
-              number: 8080
-            {{- end }}
+            {{- include "matomo.tracker.ingress.backend" . | nindent 12 }}
       - path: /js/.*
-        pathType: ImplementationSpecific
+        pathType: {{ .Values.matomo.tracker.ingress.pathType }}
         backend:
           service:
-            {{- if .Values.matomo.tracker.loadbalancer }}
-            name: matomo-tracker-lb
-            port:
-              number: 80
-              {{ else }}
-            name: matomo-tracker
-            port:
-              number: 8080
-            {{- end }}
+            {{- include "matomo.tracker.ingress.backend" . | nindent 12 }}
       - path: /plugins/HeatmapSessionRecording/.*
-        pathType: ImplementationSpecific
+        pathType: {{ .Values.matomo.tracker.ingress.pathType }}
         backend:
           service:
-            {{- if .Values.matomo.tracker.loadbalancer }}
-            name: matomo-tracker-lb
-            port:
-              number: 80
-              {{ else }}
-            name: matomo-tracker
-            port:
-              number: 8080
-            {{- end }}
+            {{- include "matomo.tracker.ingress.backend" . | nindent 12 }}
       - path: /plugins/Overlay/client/.*
-        pathType: ImplementationSpecific
+        pathType: {{ .Values.matomo.tracker.ingress.pathType }}
         backend:
           service:
-            {{- if .Values.matomo.tracker.loadbalancer }}
-            name: matomo-tracker-lb
-            port:
-              number: 80
-              {{ else }}
-            name: matomo-tracker
-            port:
-              number: 8080
-            {{- end }}
+            {{- include "matomo.tracker.ingress.backend" . | nindent 12 }}
       - path: /node_modules/jquery/dist/.*
-        pathType: ImplementationSpecific
+        pathType: {{ .Values.matomo.tracker.ingress.pathType }}
         backend:
           service:
-            {{- if .Values.matomo.tracker.loadbalancer }}
-            name: matomo-tracker-lb
-            port:
-              number: 80
-              {{ else }}
-            name: matomo-tracker
-            port:
-              number: 8080
-            {{- end }}
-
+            {{- include "matomo.tracker.ingress.backend" . | nindent 12 }}
       - path: /plugins/UserFeedback/lib/.*
-        pathType: ImplementationSpecific
+        pathType: {{ .Values.matomo.tracker.ingress.pathType }}
         backend:
           service:
-            {{- if .Values.matomo.tracker.loadbalancer }}
-            name: matomo-tracker-lb
-            port:
-              number: 80
-              {{ else }}
-            name: matomo-tracker
-            port:
-              number: 8080
-            {{- end }}
-
+            {{- include "matomo.tracker.ingress.backend" . | nindent 12 }}
       - path: /plugins/UserFeedback/css/.*
-        pathType: ImplementationSpecific
+        pathType: {{ .Values.matomo.tracker.ingress.pathType }}
         backend:
           service:
-            {{- if .Values.matomo.tracker.loadbalancer }}
-            name: matomo-tracker-lb
-            port:
-              number: 80
-              {{ else }}
-            name: matomo-tracker
-            port:
-              number: 8080
-            {{- end }}
+            {{- include "matomo.tracker.ingress.backend" . | nindent 12 }}
 
-  {{- if .Values.matomo.tracker.tls }}
+  {{- if .Values.matomo.tracker.ingress.tls }}
   tls:
   - hosts:
-    - {{.Values.matomo.tracker.hostname}}
-    {{- if .Values.matomo.tracker.secretName }}
-    secretName: {{.Values.matomo.tracker.secretName}}
+    - {{.Values.matomo.tracker.ingress.hostname}}
+    {{- if .Values.matomo.tracker.ingress.secretName }}
+    secretName: {{.Values.matomo.tracker.ingress.secretName}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
